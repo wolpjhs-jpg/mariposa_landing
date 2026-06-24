@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm -v)",
+      "Bash(curl -s -A \"Mozilla/5.0\" \"https://query1.finance.yahoo.com/v8/finance/chart/AAPL?interval=1d&range=1d\")",
+      "Bash(curl -s -A \"Mozilla/5.0\" \"https://query1.finance.yahoo.com/v8/finance/chart/KRW=X?interval=1d&range=1d\")",
+      "PowerShell($ErrorActionPreference='SilentlyContinue'; \"node: \" + \\(Get-Command node\\).Source; node -v; \"npm: \" + \\(Get-Command npm\\).Source; npm -v; \"npx: \" + \\(Get-Command npx\\).Source)",
+      "PowerShell(winget install OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements --silent -e)",
+      "Bash(grep -qi \"Ready\\\\|started server\\\\|Local:\" \"C:/Users/USEJEN~1/AppData/Local/Temp/claude/C--Users-usejen-id-Desktop-Mariposa/d18d0a0f-f36a-4820-95ed-b4b933b002ea/tasks/bbfksakaq.output\")",
+      "Bash(echo \"READY\")",
+      "Bash(break)",
+      "Bash(sleep 2)",
+      "Bash(echo \"=== dev server log ===\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:3000/)",
+      "Bash(curl -s \"http://localhost:3000/api/quotes?symbols=%5EGSPC,%5EIXIC,%5EDJI,AAPL,NVDA,KRW=X\")",
+      "Bash(curl -s \"http://localhost:3000/api/history?symbol=AAPL&range=1mo&interval=1d\")"
+    ]
+  }
+}
