@@ -31,7 +31,6 @@ const STOCKS = [
 const FX = [{ symbol: 'KRW=X', label: '원/달러 환율' }];
 
 const ALL = [...INDICES, ...KOREAN, ...STOCKS, ...FX];
-const LABELS = Object.fromEntries(ALL.map((x) => [x.symbol, x.label]));
 const REFRESH_MS = 30_000;
 
 // 날짜로 결정되는 동기부여 문구 (같은 날엔 항상 같은 문구, 자정 지나면 교체)
@@ -97,11 +96,11 @@ function fmtTime(ms) {
   return new Date(ms).toLocaleTimeString('ko-KR', { hour12: false });
 }
 
-// ── 등락 색상 ───────────────────────────────────────────────
+// ── 등락 색상 (한국식: 상승=빨강, 하락=파랑) ───────────────────
 function trendColor(change) {
   if (typeof change !== 'number') return 'var(--muted)';
-  if (change > 0) return 'var(--green)';
-  if (change < 0) return 'var(--red)';
+  if (change > 0) return 'var(--up)';
+  if (change < 0) return 'var(--down)';
   return 'var(--muted)';
 }
 
@@ -109,7 +108,65 @@ function arrow(change) {
   if (typeof change !== 'number') return '';
   if (change > 0) return '▲';
   if (change < 0) return '▼';
-  return '■';
+  return '·';
+}
+
+// ── 미니 추이선 (카드 안, 당일 흐름) ────────────────────────
+function MiniSparkline({ data, color, uid }) {
+  const W = 240;
+  const H = 42;
+  const P = 4;
+
+  const geo = useMemo(() => {
+    if (!Array.isArray(data) || data.length < 2) return null;
+    const min = Math.min(...data);
+    const max = Math.max(...data);
+    const span = max - min || 1;
+    const step = (W - P * 2) / (data.length - 1);
+    const coords = data.map((c, i) => [
+      P + i * step,
+      P + (H - P * 2) * (1 - (c - min) / span),
+    ]);
+    const line = coords
+      .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`)
+      .join(' ');
+    const last = coords[coords.length - 1];
+    const area = `${line} L${last[0].toFixed(1)},${H} L${coords[0][0].toFixed(1)},${H} Z`;
+    return { line, area, last };
+  }, [data]);
+
+  if (!geo) return <div style={{ height: H, marginTop: 12 }} />;
+
+  const gid = `mg-${uid}`;
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      style={{ width: '100%', height: H, marginTop: 12, display: 'block', overflow: 'visible' }}
+    >
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={geo.area} fill={`url(#${gid})`} />
+      <path
+        d={geo.line}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+        style={{ strokeDasharray: 600, animation: 'draw 1s ease-out' }}
+      />
+      <circle cx={geo.last[0]} cy={geo.last[1]} r="2.6" fill={color}>
+        <animate attributeName="r" values="2.6;4.6;2.6" dur="1.8s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite" />
+      </circle>
+    </svg>
+  );
 }
 
 // ── 종목 카드 ───────────────────────────────────────────────
@@ -119,60 +176,83 @@ function Card({ quote, label, onClick, clickable }) {
   const color = trendColor(change);
   const digits = ok ? digitsFor(quote.symbol, quote.currency) : 2;
   const unit = ok ? unitFor(quote.currency) : '';
+  const uid = (quote?.symbol || '').replace(/[^a-zA-Z0-9]/g, '');
 
   return (
     <button
       onClick={clickable ? onClick : undefined}
       style={{
         textAlign: 'left',
-        background: 'var(--panel)',
+        background: 'linear-gradient(180deg, var(--panel), var(--panel-2))',
         border: '1px solid var(--border)',
-        borderRadius: 10,
-        padding: '14px 16px',
+        borderRadius: 14,
+        padding: '16px 16px 14px',
         cursor: clickable ? 'pointer' : 'default',
         color: 'var(--text)',
-        fontFamily: 'var(--mono)',
-        transition: 'border-color .15s, transform .05s',
+        transition: 'transform .12s ease, border-color .15s ease, box-shadow .15s ease',
         position: 'relative',
         overflow: 'hidden',
+        animation: 'fadeUp .4s ease both',
       }}
-      onMouseEnter={(e) => clickable && (e.currentTarget.style.borderColor = color)}
-      onMouseLeave={(e) => clickable && (e.currentTarget.style.borderColor = 'var(--border)')}
+      onMouseEnter={(e) => {
+        if (!clickable) return;
+        e.currentTarget.style.transform = 'translateY(-3px)';
+        e.currentTarget.style.borderColor = color;
+        e.currentTarget.style.boxShadow = '0 14px 34px -16px rgba(0,0,0,0.7)';
+      }}
+      onMouseLeave={(e) => {
+        if (!clickable) return;
+        e.currentTarget.style.transform = 'none';
+        e.currentTarget.style.borderColor = 'var(--border)';
+        e.currentTarget.style.boxShadow = 'none';
+      }}
     >
+      {/* 방향 표시 상단 라인 */}
+      <span
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          height: 3,
+          width: '100%',
+          background: ok && change ? color : 'transparent',
+          opacity: 0.7,
+        }}
+      />
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span style={{ fontSize: 14, color: 'var(--text)' }}>{label}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{label}</span>
         <span style={{ fontSize: 11, color: 'var(--muted)' }}>{quote?.symbol}</span>
       </div>
 
-      <div style={{ marginTop: 10, fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' }}>
+      <div
+        className="tnum"
+        style={{ marginTop: 10, fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em' }}
+      >
         {ok ? (
           <>
-            {unit}
+            <span style={{ fontSize: 15, color: 'var(--muted)', fontWeight: 600, marginRight: 1 }}>
+              {unit}
+            </span>
             {fmtPrice(quote.price, digits)}
           </>
         ) : (
-          <span style={{ color: 'var(--amber)' }}>데이터 없음</span>
+          <span style={{ color: 'var(--warn)' }}>데이터 없음</span>
         )}
       </div>
 
-      <div style={{ marginTop: 6, fontSize: 13, color, minHeight: 18 }}>
+      <div className="tnum" style={{ marginTop: 5, fontSize: 13, color, minHeight: 18, fontWeight: 600 }}>
         {ok && change != null ? (
           <>
             {arrow(change)} {fmtSigned(change, digits)}{' '}
-            {quote.changePercent != null && (
-              <span>({fmtSigned(quote.changePercent)}%)</span>
-            )}
+            {quote.changePercent != null && <span>({fmtSigned(quote.changePercent)}%)</span>}
           </>
         ) : (
           <span style={{ color: 'var(--muted)' }}>등락 데이터 없음</span>
         )}
       </div>
 
-      {clickable && (
-        <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)' }}>
-          클릭 → 가격 추이
-        </div>
-      )}
+      <MiniSparkline data={ok ? quote.spark : null} color={color} uid={uid} />
     </button>
   );
 }
@@ -180,25 +260,28 @@ function Card({ quote, label, onClick, clickable }) {
 // ── 섹션 ────────────────────────────────────────────────────
 function Section({ title, items, quotes, onPick, clickable }) {
   return (
-    <section style={{ marginBottom: 28 }}>
+    <section style={{ marginBottom: 30 }}>
       <h2
         style={{
           fontSize: 12,
-          letterSpacing: '0.15em',
+          letterSpacing: '0.14em',
           color: 'var(--muted)',
-          textTransform: 'uppercase',
-          margin: '0 0 12px',
-          borderBottom: '1px solid var(--border)',
-          paddingBottom: 6,
+          margin: '0 0 14px',
+          paddingBottom: 8,
+          borderBottom: '1px solid var(--border-soft)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
         }}
       >
+        <span style={{ width: 6, height: 6, borderRadius: 2, background: 'var(--accent)' }} />
         {title}
       </h2>
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
-          gap: 12,
+          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+          gap: 14,
         }}
       >
         {items.map((it) => (
@@ -215,7 +298,7 @@ function Section({ title, items, quotes, onPick, clickable }) {
   );
 }
 
-// ── SVG 스파크라인 차트 ─────────────────────────────────────
+// ── SVG 상세 차트 (모달) ─────────────────────────────────────
 function Sparkline({ points, digits = 2 }) {
   const W = 720;
   const H = 260;
@@ -241,11 +324,12 @@ function Sparkline({ points, digits = 2 }) {
   }, [points]);
 
   if (!path) {
-    return <div style={{ color: 'var(--amber)', padding: 24 }}>차트 데이터 없음</div>;
+    return <div style={{ color: 'var(--warn)', padding: 24 }}>차트 데이터 없음</div>;
   }
 
+  // 상승=빨강, 하락=파랑
   const up = path.last >= path.first;
-  const stroke = up ? 'var(--green)' : 'var(--red)';
+  const stroke = up ? 'var(--up)' : 'var(--down)';
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
@@ -256,11 +340,18 @@ function Sparkline({ points, digits = 2 }) {
         </linearGradient>
       </defs>
       <path d={path.area} fill="url(#fill)" />
-      <path d={path.line} fill="none" stroke={stroke} strokeWidth="2" />
-      <text x={PAD} y={16} fill="var(--muted)" fontSize="11" fontFamily="var(--mono)">
+      <path
+        d={path.line}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinejoin="round"
+        style={{ strokeDasharray: 4000, animation: 'draw 1.1s ease-out' }}
+      />
+      <text x={PAD} y={16} fill="var(--muted)" fontSize="11" style={{ fontVariantNumeric: 'tabular-nums' }}>
         최고 {fmtPrice(path.max, digits)}
       </text>
-      <text x={PAD} y={H - 6} fill="var(--muted)" fontSize="11" fontFamily="var(--mono)">
+      <text x={PAD} y={H - 6} fill="var(--muted)" fontSize="11" style={{ fontVariantNumeric: 'tabular-nums' }}>
         최저 {fmtPrice(path.min, digits)}
       </text>
     </svg>
@@ -302,12 +393,14 @@ function ChartModal({ item, onClose }) {
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.7)',
+        background: 'rgba(0,0,0,0.66)',
+        backdropFilter: 'blur(3px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 50,
         padding: 16,
+        animation: 'fadeUp .2s ease both',
       }}
     >
       <div
@@ -316,13 +409,14 @@ function ChartModal({ item, onClose }) {
           width: 'min(780px, 100%)',
           background: 'var(--panel-2)',
           border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: 20,
+          borderRadius: 16,
+          padding: 22,
+          boxShadow: '0 30px 80px -30px rgba(0,0,0,0.8)',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <span style={{ fontSize: 18, fontWeight: 600 }}>{item.label}</span>
+            <span style={{ fontSize: 18, fontWeight: 700 }}>{item.label}</span>
             <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 8 }}>{item.symbol}</span>
           </div>
           <button
@@ -331,30 +425,31 @@ function ChartModal({ item, onClose }) {
               background: 'transparent',
               border: '1px solid var(--border)',
               color: 'var(--muted)',
-              borderRadius: 6,
-              padding: '4px 10px',
+              borderRadius: 8,
+              padding: '5px 11px',
               cursor: 'pointer',
-              fontFamily: 'var(--mono)',
+              fontFamily: 'inherit',
             }}
           >
             닫기 ✕
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, margin: '14px 0' }}>
+        <div style={{ display: 'flex', gap: 6, margin: '16px 0' }}>
           {RANGES.map((r) => (
             <button
               key={r.v}
               onClick={() => setRange(r.v)}
               style={{
                 background: range === r.v ? 'var(--accent)' : 'transparent',
-                color: range === r.v ? '#04130a' : 'var(--muted)',
+                color: range === r.v ? '#062019' : 'var(--muted)',
                 border: '1px solid var(--border)',
-                borderRadius: 6,
-                padding: '4px 10px',
+                borderRadius: 8,
+                padding: '5px 12px',
                 cursor: 'pointer',
-                fontFamily: 'var(--mono)',
+                fontFamily: 'inherit',
                 fontSize: 12,
+                fontWeight: 600,
               }}
             >
               {r.t}
@@ -366,12 +461,9 @@ function ChartModal({ item, onClose }) {
           {state.loading ? (
             <div style={{ color: 'var(--muted)', padding: 24 }}>불러오는 중…</div>
           ) : state.ok ? (
-            <Sparkline
-              points={state.points}
-              digits={item.symbol.endsWith('.KS') ? 0 : 2}
-            />
+            <Sparkline points={state.points} digits={item.symbol.endsWith('.KS') ? 0 : 2} />
           ) : (
-            <div style={{ color: 'var(--amber)', padding: 24 }}>차트 데이터 없음</div>
+            <div style={{ color: 'var(--warn)', padding: 24 }}>차트 데이터 없음</div>
           )}
         </div>
       </div>
@@ -390,25 +482,25 @@ function MotivationBanner() {
   return (
     <div
       style={{
-        background: 'linear-gradient(90deg, rgba(57,211,83,0.10), rgba(57,211,83,0.02))',
+        background: 'linear-gradient(90deg, rgba(94,234,212,0.10), rgba(94,234,212,0.01))',
         border: '1px solid var(--border)',
         borderLeft: '3px solid var(--accent)',
-        borderRadius: 8,
-        padding: '10px 14px',
-        marginBottom: 20,
-        fontSize: 13,
+        borderRadius: 10,
+        padding: '11px 15px',
+        marginBottom: 22,
+        fontSize: 13.5,
         color: 'var(--text)',
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
+        gap: 9,
         minHeight: 20,
       }}
     >
-      <span style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+      <span style={{ color: 'var(--accent)', fontWeight: 700, whiteSpace: 'nowrap' }}>
         ✦ 오늘의 한 마디
       </span>
       <span style={{ color: 'var(--muted)' }}>·</span>
-      <span style={{ color: 'var(--text)' }}>{quote || ' '}</span>
+      <span style={{ color: 'var(--text)' }}>{quote || ' '}</span>
     </div>
   );
 }
@@ -448,7 +540,7 @@ export default function Page() {
   const okCount = Object.values(quotes).filter((q) => q?.ok).length;
 
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '28px 20px 60px' }}>
+    <main style={{ maxWidth: 1140, margin: '0 auto', padding: '30px 20px 64px' }}>
       <MotivationBanner />
 
       <header
@@ -458,29 +550,35 @@ export default function Page() {
           gap: 12,
           justifyContent: 'space-between',
           alignItems: 'flex-end',
-          marginBottom: 24,
+          marginBottom: 26,
         }}
       >
         <div>
-          <h1 style={{ margin: 0, fontSize: 20, letterSpacing: '0.04em' }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.01em' }}>
             <span style={{ color: 'var(--accent)' }}>▮</span> 미국 &amp; 한국 주식 터미널
           </h1>
-          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+          <p style={{ margin: '7px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
             야후 파이낸스 공개 API · 키 없음 · 30초 자동 갱신
+            <span style={{ margin: '0 8px', opacity: 0.5 }}>|</span>
+            <span style={{ color: 'var(--up)', fontWeight: 700 }}>▲ 상승</span>
+            <span style={{ margin: '0 4px', opacity: 0.5 }}>/</span>
+            <span style={{ color: 'var(--down)', fontWeight: 700 }}>▼ 하락</span>
           </p>
         </div>
         <div style={{ textAlign: 'right', fontSize: 12 }}>
           <div style={{ color: 'var(--muted)' }}>
             마지막 갱신:{' '}
-            <span style={{ color: status === 'error' ? 'var(--red)' : 'var(--text)' }}>
+            <span className="tnum" style={{ color: status === 'error' ? 'var(--warn)' : 'var(--text)' }}>
               {status === 'init' ? '연결 중…' : fmtTime(fetchedAt)}
             </span>
           </div>
-          <div style={{ color: 'var(--muted)', marginTop: 4 }}>
+          <div style={{ color: 'var(--muted)', marginTop: 5 }}>
             {status === 'error' ? (
-              <span style={{ color: 'var(--red)' }}>● 갱신 실패 (30초 뒤 재시도)</span>
+              <span style={{ color: 'var(--warn)' }}>● 갱신 실패 (30초 뒤 재시도)</span>
             ) : (
-              <span style={{ color: 'var(--green)' }}>● {okCount} / {ALL.length} 종목 수신</span>
+              <span style={{ color: 'var(--accent)' }}>
+                ● {okCount} / {ALL.length} 종목 수신
+              </span>
             )}
             <button
               onClick={load}
@@ -489,10 +587,10 @@ export default function Page() {
                 background: 'transparent',
                 border: '1px solid var(--border)',
                 color: 'var(--muted)',
-                borderRadius: 6,
-                padding: '2px 8px',
+                borderRadius: 7,
+                padding: '3px 9px',
                 cursor: 'pointer',
-                fontFamily: 'var(--mono)',
+                fontFamily: 'inherit',
                 fontSize: 11,
               }}
             >
@@ -507,9 +605,9 @@ export default function Page() {
       <Section title="해외주식" items={STOCKS} quotes={quotes} clickable onPick={setPicked} />
       <Section title="환율" items={FX} quotes={quotes} clickable onPick={setPicked} />
 
-      <footer style={{ marginTop: 32, fontSize: 11, color: 'var(--muted)', lineHeight: 1.6 }}>
+      <footer style={{ marginTop: 34, fontSize: 11, color: 'var(--muted)', lineHeight: 1.6 }}>
         데이터 출처: Yahoo Finance 공개 엔드포인트(v8 chart). 시세는 거래소/제공처 사정에 따라
-        지연될 수 있으며, 못 가져온 값은 “데이터 없음”으로 표시됩니다.
+        지연될 수 있으며, 못 가져온 값은 “데이터 없음”으로 표시됩니다. 카드 안 추이선은 당일 흐름입니다.
       </footer>
 
       {picked && <ChartModal item={picked} onClose={() => setPicked(null)} />}
