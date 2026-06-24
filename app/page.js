@@ -1,616 +1,744 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-// ── 조회 대상 (모두 야후 파이낸스 심볼) ─────────────────────────
-const INDICES = [
-  { symbol: '^GSPC', label: 'S&P 500' },
-  { symbol: '^IXIC', label: '나스닥' },
-  { symbol: '^DJI', label: '다우' },
+// 공개 HLS 테스트 스트림 (Mux — Big Buck Bunny). 실제 영상으로 교체해서 쓰면 됩니다.
+const HLS_SRC = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+const HLS_JS_CDN = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+
+const NAV = [
+  { label: '작품', href: '#work' },
+  { label: '서비스', href: '#services' },
+  { label: '스튜디오', href: '#studio' },
+  { label: '연락처', href: '#contact' },
 ];
 
-// 국내주식 (야후 심볼: 종목코드.KS, 통화 KRW)
-const KOREAN = [
-  { symbol: '005930.KS', label: '삼성전자' },
-  { symbol: '000660.KS', label: 'SK하이닉스' },
-  { symbol: '005380.KS', label: '현대차' },
+const SERVICES = [
+  {
+    mark: '✺',
+    title: '브랜드 필름',
+    desc: '브랜드의 결을 담은 시네마틱 영상. 콘셉트부터 촬영, 색보정까지 한 호흡으로 완성합니다.',
+  },
+  {
+    mark: '◆',
+    title: '모션 그래픽',
+    desc: '메시지에 리듬을 더하는 2D·3D 모션. 로고 모션부터 풀 캠페인까지 유연하게.',
+  },
+  {
+    mark: '❖',
+    title: '3D & 비주얼',
+    desc: '제품과 공간을 감각적으로 재현하는 3D 비주얼라이제이션과 키 비주얼 디자인.',
+  },
 ];
 
-// 해외주식 (미국 상장, 통화 USD)
-const STOCKS = [
-  { symbol: 'AAPL', label: '애플' },
-  { symbol: 'MSFT', label: '마이크로소프트' },
-  { symbol: 'NVDA', label: '엔비디아' },
-  { symbol: 'SNDK', label: '샌디스크' },
-  { symbol: 'GOOGL', label: '알파벳' },
-  { symbol: 'AMZN', label: '아마존' },
-  { symbol: 'TSLA', label: '테슬라' },
-  { symbol: 'META', label: '메타' },
+const WORK = [
+  { title: 'AURA Skincare', tag: '브랜드 필름', grad: 'linear-gradient(135deg, #5eead4, #4a90ff)' },
+  { title: 'Nimbus App', tag: '프로덕트 모션', grad: 'linear-gradient(135deg, #f6465d, #f0b429)' },
+  { title: 'Volt Mobility', tag: '캠페인', grad: 'linear-gradient(135deg, #7c3aed, #4a90ff)' },
+  { title: 'Maru Coffee', tag: '3D 비주얼', grad: 'linear-gradient(135deg, #f0b429, #5eead4)' },
+  { title: 'Orbit Finance', tag: '모션 그래픽', grad: 'linear-gradient(135deg, #4a90ff, #5eead4)' },
+  { title: 'Pulse Festival', tag: '타이틀 시퀀스', grad: 'linear-gradient(135deg, #f6465d, #7c3aed)' },
 ];
 
-const FX = [{ symbol: 'KRW=X', label: '원/달러 환율' }];
-
-const ALL = [...INDICES, ...KOREAN, ...STOCKS, ...FX];
-const REFRESH_MS = 30_000;
-
-// 날짜로 결정되는 동기부여 문구 (같은 날엔 항상 같은 문구, 자정 지나면 교체)
-const QUOTES = [
-  '시장은 인내심 없는 사람의 돈을 인내심 있는 사람에게 옮긴다. — 워런 버핏',
-  '남들이 욕심낼 때 두려워하고, 남들이 두려워할 때 욕심내라. — 워런 버핏',
-  '가격은 당신이 지불하는 것이고, 가치는 당신이 얻는 것이다. — 워런 버핏',
-  '위험은 자신이 무엇을 하는지 모르는 데서 온다. — 워런 버핏',
-  '시간은 훌륭한 기업의 친구이고, 평범한 기업의 적이다. — 워런 버핏',
-  "투자에서 가장 위험한 말은 '이번엔 다르다'이다. — 존 템플턴",
-  '복리는 세상에서 가장 강력한 힘이다.',
-  '오늘 누군가 그늘에 앉아 쉴 수 있는 건, 오래전 누군가 나무를 심었기 때문이다.',
-  '계획 없는 목표는 그저 소망일 뿐이다.',
-  '느려도 좋다. 멈추지만 않으면 된다.',
-  '기회는 준비된 사람에게 온다.',
-  '작은 습관이 큰 차이를 만든다.',
-  '꾸준함이 재능을 이긴다.',
-  '오늘의 한 걸음이 내일의 거리를 만든다.',
+const STATS = [
+  { n: '120+', l: '완성한 프로젝트' },
+  { n: '48', l: '협업 브랜드' },
+  { n: '15', l: '수상 경력' },
+  { n: '8년', l: '스튜디오 운영' },
 ];
 
-function quoteOfToday() {
-  const now = new Date();
-  const dayOfYear = Math.floor(
-    (now - new Date(now.getFullYear(), 0, 0)) / 86_400_000
-  );
-  const idx = (dayOfYear + now.getFullYear()) % QUOTES.length;
-  return QUOTES[idx];
-}
+// hls.js 스크립트를 한 번만 로드
+function loadHlsScript() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (window.__hlsPromise) return window.__hlsPromise;
 
-// ── 숫자 포맷 ───────────────────────────────────────────────
-// 통화별 소수점 자리수: 환율은 소수 2자리, 국내주식(KRW)은 정수, 그 외 2자리
-function digitsFor(symbol, currency) {
-  if (symbol === 'KRW=X') return 2;
-  if (currency === 'KRW') return 0;
-  return 2;
-}
-
-function unitFor(currency) {
-  if (currency === 'USD') return '$';
-  if (currency === 'KRW') return '₩';
-  return '';
-}
-
-function fmtPrice(n, digits = 2) {
-  if (typeof n !== 'number' || !isFinite(n)) return '데이터 없음';
-  return n.toLocaleString('ko-KR', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
+  window.__hlsPromise = new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = HLS_JS_CDN;
+    s.async = true;
+    s.onload = () => resolve(window.Hls || null);
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
   });
+  return window.__hlsPromise;
 }
 
-function fmtSigned(n, digits = 2) {
-  if (typeof n !== 'number' || !isFinite(n)) return null;
-  const s = n.toLocaleString('ko-KR', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-  return n > 0 ? `+${s}` : s; // 음수는 자체 부호 포함
-}
-
-function fmtTime(ms) {
-  if (!ms) return '—';
-  return new Date(ms).toLocaleTimeString('ko-KR', { hour12: false });
-}
-
-// ── 등락 색상 (한국식: 상승=빨강, 하락=파랑) ───────────────────
-function trendColor(change) {
-  if (typeof change !== 'number') return 'var(--muted)';
-  if (change > 0) return 'var(--up)';
-  if (change < 0) return 'var(--down)';
-  return 'var(--muted)';
-}
-
-function arrow(change) {
-  if (typeof change !== 'number') return '';
-  if (change > 0) return '▲';
-  if (change < 0) return '▼';
-  return '·';
-}
-
-// ── 미니 추이선 (카드 안, 당일 흐름) ────────────────────────
-function MiniSparkline({ data, color, uid }) {
-  const W = 240;
-  const H = 42;
-  const P = 4;
-
-  const geo = useMemo(() => {
-    if (!Array.isArray(data) || data.length < 2) return null;
-    const min = Math.min(...data);
-    const max = Math.max(...data);
-    const span = max - min || 1;
-    const step = (W - P * 2) / (data.length - 1);
-    const coords = data.map((c, i) => [
-      P + i * step,
-      P + (H - P * 2) * (1 - (c - min) / span),
-    ]);
-    const line = coords
-      .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`)
-      .join(' ');
-    const last = coords[coords.length - 1];
-    const area = `${line} L${last[0].toFixed(1)},${H} L${coords[0][0].toFixed(1)},${H} Z`;
-    return { line, area, last };
-  }, [data]);
-
-  if (!geo) return <div style={{ height: H, marginTop: 12 }} />;
-
-  const gid = `mg-${uid}`;
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="none"
-      style={{ width: '100%', height: H, marginTop: 12, display: 'block', overflow: 'visible' }}
-    >
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={geo.area} fill={`url(#${gid})`} />
-      <path
-        d={geo.line}
-        fill="none"
-        stroke={color}
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-        style={{ strokeDasharray: 600, animation: 'draw 1s ease-out' }}
-      />
-      <circle cx={geo.last[0]} cy={geo.last[1]} r="2.6" fill={color}>
-        <animate attributeName="r" values="2.6;4.6;2.6" dur="1.8s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite" />
-      </circle>
-    </svg>
-  );
-}
-
-// ── 종목 카드 ───────────────────────────────────────────────
-function Card({ quote, label, onClick, clickable }) {
-  const ok = quote?.ok;
-  const change = ok ? quote.change : null;
-  const color = trendColor(change);
-  const digits = ok ? digitsFor(quote.symbol, quote.currency) : 2;
-  const unit = ok ? unitFor(quote.currency) : '';
-  const uid = (quote?.symbol || '').replace(/[^a-zA-Z0-9]/g, '');
-
-  return (
-    <button
-      onClick={clickable ? onClick : undefined}
-      style={{
-        textAlign: 'left',
-        background: 'linear-gradient(180deg, var(--panel), var(--panel-2))',
-        border: '1px solid var(--border)',
-        borderRadius: 14,
-        padding: '16px 16px 14px',
-        cursor: clickable ? 'pointer' : 'default',
-        color: 'var(--text)',
-        transition: 'transform .12s ease, border-color .15s ease, box-shadow .15s ease',
-        position: 'relative',
-        overflow: 'hidden',
-        animation: 'fadeUp .4s ease both',
-      }}
-      onMouseEnter={(e) => {
-        if (!clickable) return;
-        e.currentTarget.style.transform = 'translateY(-3px)';
-        e.currentTarget.style.borderColor = color;
-        e.currentTarget.style.boxShadow = '0 14px 34px -16px rgba(0,0,0,0.7)';
-      }}
-      onMouseLeave={(e) => {
-        if (!clickable) return;
-        e.currentTarget.style.transform = 'none';
-        e.currentTarget.style.borderColor = 'var(--border)';
-        e.currentTarget.style.boxShadow = 'none';
-      }}
-    >
-      {/* 방향 표시 상단 라인 */}
-      <span
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          height: 3,
-          width: '100%',
-          background: ok && change ? color : 'transparent',
-          opacity: 0.7,
-        }}
-      />
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{label}</span>
-        <span style={{ fontSize: 11, color: 'var(--muted)' }}>{quote?.symbol}</span>
-      </div>
-
-      <div
-        className="tnum"
-        style={{ marginTop: 10, fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em' }}
-      >
-        {ok ? (
-          <>
-            <span style={{ fontSize: 15, color: 'var(--muted)', fontWeight: 600, marginRight: 1 }}>
-              {unit}
-            </span>
-            {fmtPrice(quote.price, digits)}
-          </>
-        ) : (
-          <span style={{ color: 'var(--warn)' }}>데이터 없음</span>
-        )}
-      </div>
-
-      <div className="tnum" style={{ marginTop: 5, fontSize: 13, color, minHeight: 18, fontWeight: 600 }}>
-        {ok && change != null ? (
-          <>
-            {arrow(change)} {fmtSigned(change, digits)}{' '}
-            {quote.changePercent != null && <span>({fmtSigned(quote.changePercent)}%)</span>}
-          </>
-        ) : (
-          <span style={{ color: 'var(--muted)' }}>등락 데이터 없음</span>
-        )}
-      </div>
-
-      <MiniSparkline data={ok ? quote.spark : null} color={color} uid={uid} />
-    </button>
-  );
-}
-
-// ── 섹션 ────────────────────────────────────────────────────
-function Section({ title, items, quotes, onPick, clickable }) {
-  return (
-    <section style={{ marginBottom: 30 }}>
-      <h2
-        style={{
-          fontSize: 12,
-          letterSpacing: '0.14em',
-          color: 'var(--muted)',
-          margin: '0 0 14px',
-          paddingBottom: 8,
-          borderBottom: '1px solid var(--border-soft)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 2, background: 'var(--accent)' }} />
-        {title}
-      </h2>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-          gap: 14,
-        }}
-      >
-        {items.map((it) => (
-          <Card
-            key={it.symbol}
-            label={it.label}
-            quote={quotes[it.symbol] || { symbol: it.symbol, ok: false }}
-            clickable={clickable}
-            onClick={() => onPick && onPick(it)}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ── SVG 상세 차트 (모달) ─────────────────────────────────────
-function Sparkline({ points, digits = 2 }) {
-  const W = 720;
-  const H = 260;
-  const PAD = 24;
-
-  const path = useMemo(() => {
-    if (!points || points.length < 2) return null;
-    const ys = points.map((p) => p.c);
-    const min = Math.min(...ys);
-    const max = Math.max(...ys);
-    const span = max - min || 1;
-    const stepX = (W - PAD * 2) / (points.length - 1);
-
-    const coords = points.map((p, i) => {
-      const x = PAD + i * stepX;
-      const y = PAD + (H - PAD * 2) * (1 - (p.c - min) / span);
-      return [x, y];
-    });
-
-    const line = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const area = `${line} L${coords[coords.length - 1][0].toFixed(1)},${H - PAD} L${coords[0][0].toFixed(1)},${H - PAD} Z`;
-    return { line, area, min, max, first: ys[0], last: ys[ys.length - 1] };
-  }, [points]);
-
-  if (!path) {
-    return <div style={{ color: 'var(--warn)', padding: 24 }}>차트 데이터 없음</div>;
-  }
-
-  // 상승=빨강, 하락=파랑
-  const up = path.last >= path.first;
-  const stroke = up ? 'var(--up)' : 'var(--down)';
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
-      <defs>
-        <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.25" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={path.area} fill="url(#fill)" />
-      <path
-        d={path.line}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="2"
-        strokeLinejoin="round"
-        style={{ strokeDasharray: 4000, animation: 'draw 1.1s ease-out' }}
-      />
-      <text x={PAD} y={16} fill="var(--muted)" fontSize="11" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        최고 {fmtPrice(path.max, digits)}
-      </text>
-      <text x={PAD} y={H - 6} fill="var(--muted)" fontSize="11" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        최저 {fmtPrice(path.min, digits)}
-      </text>
-    </svg>
-  );
-}
-
-// ── 차트 모달 ───────────────────────────────────────────────
-function ChartModal({ item, onClose }) {
-  const [state, setState] = useState({ loading: true, points: [], ok: false });
-  const [range, setRange] = useState('1mo');
+function useHlsVideo(src) {
+  const videoRef = useRef(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    let alive = true;
-    setState((s) => ({ ...s, loading: true }));
-    const interval = range === '1d' ? '5m' : '1d';
-    fetch(`/api/history?symbol=${encodeURIComponent(item.symbol)}&range=${range}&interval=${interval}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (!alive) return;
-        setState({ loading: false, points: d.points || [], ok: !!d.ok });
-      })
-      .catch(() => alive && setState({ loading: false, points: [], ok: false }));
+    const video = videoRef.current;
+    if (!video) return;
+
+    let hls = null;
+    let cancelled = false;
+    const markReady = () => !cancelled && setReady(true);
+
+    // Safari/iOS는 HLS 네이티브 재생 지원
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = src;
+      video.addEventListener('loadeddata', markReady, { once: true });
+      video.play().catch(() => {});
+    } else {
+      loadHlsScript().then((Hls) => {
+        if (cancelled || !video) return;
+        if (Hls && Hls.isSupported()) {
+          hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+          hls.loadSource(src);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            markReady();
+            video.play().catch(() => {});
+          });
+        } else {
+          video.src = src;
+          video.addEventListener('loadeddata', markReady, { once: true });
+        }
+      });
+    }
+
     return () => {
-      alive = false;
+      cancelled = true;
+      if (hls) hls.destroy();
     };
-  }, [item.symbol, range]);
+  }, [src]);
 
-  const RANGES = [
-    { v: '1d', t: '1일' },
-    { v: '5d', t: '5일' },
-    { v: '1mo', t: '1개월' },
-    { v: '6mo', t: '6개월' },
-    { v: '1y', t: '1년' },
-  ];
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.66)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 50,
-        padding: 16,
-        animation: 'fadeUp .2s ease both',
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 'min(780px, 100%)',
-          background: 'var(--panel-2)',
-          border: '1px solid var(--border)',
-          borderRadius: 16,
-          padding: 22,
-          boxShadow: '0 30px 80px -30px rgba(0,0,0,0.8)',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <span style={{ fontSize: 18, fontWeight: 700 }}>{item.label}</span>
-            <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 8 }}>{item.symbol}</span>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: '1px solid var(--border)',
-              color: 'var(--muted)',
-              borderRadius: 8,
-              padding: '5px 11px',
-              cursor: 'pointer',
-              fontFamily: 'inherit',
-            }}
-          >
-            닫기 ✕
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', gap: 6, margin: '16px 0' }}>
-          {RANGES.map((r) => (
-            <button
-              key={r.v}
-              onClick={() => setRange(r.v)}
-              style={{
-                background: range === r.v ? 'var(--accent)' : 'transparent',
-                color: range === r.v ? '#062019' : 'var(--muted)',
-                border: '1px solid var(--border)',
-                borderRadius: 8,
-                padding: '5px 12px',
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              {r.t}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ minHeight: 260 }}>
-          {state.loading ? (
-            <div style={{ color: 'var(--muted)', padding: 24 }}>불러오는 중…</div>
-          ) : state.ok ? (
-            <Sparkline points={state.points} digits={item.symbol.endsWith('.KS') ? 0 : 2} />
-          ) : (
-            <div style={{ color: 'var(--warn)', padding: 24 }}>차트 데이터 없음</div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  return { videoRef, ready };
 }
 
-// ── 동기부여 배너 (날짜별 문구, 맨 상단) ────────────────────
-function MotivationBanner() {
-  // 날짜 계산은 클라이언트에서 (서버/클라 하이드레이션 불일치 방지)
-  const [quote, setQuote] = useState('');
+// 스크롤 진입 시 페이드업으로 드러나는 래퍼
+function Reveal({ children, delay = 0, style, as: Tag = 'div' }) {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(false);
+
   useEffect(() => {
-    setQuote(quoteOfToday());
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShown(true);
+          io.disconnect();
+        }
+      },
+      { threshold: 0.14, rootMargin: '0px 0px -8% 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, []);
 
   return (
-    <div
+    <Tag
+      ref={ref}
       style={{
-        background: 'linear-gradient(90deg, rgba(94,234,212,0.10), rgba(94,234,212,0.01))',
-        border: '1px solid var(--border)',
-        borderLeft: '3px solid var(--accent)',
-        borderRadius: 10,
-        padding: '11px 15px',
-        marginBottom: 22,
-        fontSize: 13.5,
-        color: 'var(--text)',
-        display: 'flex',
+        ...style,
+        opacity: shown ? 1 : 0,
+        transform: shown ? 'none' : 'translateY(28px)',
+        transition: `opacity .8s ease ${delay}s, transform .8s cubic-bezier(.22,1,.36,1) ${delay}s`,
+      }}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+function SectionLabel({ children }) {
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
         alignItems: 'center',
         gap: 9,
-        minHeight: 20,
+        fontSize: 12.5,
+        fontWeight: 600,
+        letterSpacing: '0.16em',
+        textTransform: 'uppercase',
+        color: 'var(--accent)',
       }}
     >
-      <span style={{ color: 'var(--accent)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-        ✦ 오늘의 한 마디
-      </span>
-      <span style={{ color: 'var(--muted)' }}>·</span>
-      <span style={{ color: 'var(--text)' }}>{quote || ' '}</span>
-    </div>
+      <span style={{ width: 22, height: 1, background: 'var(--accent)', opacity: 0.7 }} />
+      {children}
+    </span>
   );
 }
 
-// ── 메인 ────────────────────────────────────────────────────
-export default function Page() {
-  const [quotes, setQuotes] = useState({});
-  const [fetchedAt, setFetchedAt] = useState(null);
-  const [status, setStatus] = useState('init'); // init | ok | error
-  const [picked, setPicked] = useState(null);
-  const timerRef = useRef(null);
-
-  const load = useCallback(async () => {
-    try {
-      const symbols = ALL.map((x) => x.symbol).join(',');
-      const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(symbols)}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) throw new Error('bad response');
-      const data = await res.json();
-      const map = {};
-      for (const q of data.quotes || []) map[q.symbol] = q;
-      setQuotes(map);
-      setFetchedAt(data.fetchedAt || Date.now());
-      setStatus('ok');
-    } catch {
-      setStatus('error');
-    }
-  }, []);
+export default function LandingPage() {
+  const { videoRef, ready } = useHlsVideo(HLS_SRC);
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    load();
-    timerRef.current = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timerRef.current);
-  }, [load]);
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
-  const okCount = Object.values(quotes).filter((q) => q?.ok).length;
+  const wrap = { maxWidth: 1200, margin: '0 auto', padding: '0 clamp(20px, 5vw, 56px)' };
 
   return (
-    <main style={{ maxWidth: 1140, margin: '0 auto', padding: '30px 20px 64px' }}>
-      <MotivationBanner />
-
+    <div style={{ position: 'relative', background: 'var(--bg)' }}>
+      {/* ── 글래스모픽 헤더 (전역 고정) ──────────────────────── */}
       <header
         style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 50,
           display: 'flex',
-          flexWrap: 'wrap',
-          gap: 12,
+          alignItems: 'center',
           justifyContent: 'space-between',
-          alignItems: 'flex-end',
-          marginBottom: 26,
+          padding: scrolled ? '14px clamp(20px, 5vw, 56px)' : '22px clamp(20px, 5vw, 56px)',
+          background: scrolled ? 'rgba(12,15,22,0.62)' : 'rgba(12,15,22,0.18)',
+          backdropFilter: 'blur(18px) saturate(160%)',
+          WebkitBackdropFilter: 'blur(18px) saturate(160%)',
+          borderBottom: `1px solid ${scrolled ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.05)'}`,
+          transition: 'all .35s cubic-bezier(.22,1,.36,1)',
         }}
       >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.01em' }}>
-            <span style={{ color: 'var(--accent)' }}>▮</span> 미국 &amp; 한국 주식 터미널
-          </h1>
-          <p style={{ margin: '7px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-            야후 파이낸스 공개 API · 키 없음 · 30초 자동 갱신
-            <span style={{ margin: '0 8px', opacity: 0.5 }}>|</span>
-            <span style={{ color: 'var(--up)', fontWeight: 700 }}>▲ 상승</span>
-            <span style={{ margin: '0 4px', opacity: 0.5 }}>/</span>
-            <span style={{ color: 'var(--down)', fontWeight: 700 }}>▼ 하락</span>
-          </p>
-        </div>
-        <div style={{ textAlign: 'right', fontSize: 12 }}>
-          <div style={{ color: 'var(--muted)' }}>
-            마지막 갱신:{' '}
-            <span className="tnum" style={{ color: status === 'error' ? 'var(--warn)' : 'var(--text)' }}>
-              {status === 'init' ? '연결 중…' : fmtTime(fetchedAt)}
-            </span>
-          </div>
-          <div style={{ color: 'var(--muted)', marginTop: 5 }}>
-            {status === 'error' ? (
-              <span style={{ color: 'var(--warn)' }}>● 갱신 실패 (30초 뒤 재시도)</span>
-            ) : (
-              <span style={{ color: 'var(--accent)' }}>
-                ● {okCount} / {ALL.length} 종목 수신
-              </span>
-            )}
-            <button
-              onClick={load}
+        <a
+          href="#top"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            textDecoration: 'none',
+            color: '#fff',
+            fontWeight: 800,
+            fontSize: 17,
+            letterSpacing: '-0.01em',
+          }}
+        >
+          <span
+            style={{
+              display: 'grid',
+              placeItems: 'center',
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              background: 'linear-gradient(135deg, var(--accent), #4a90ff)',
+              color: '#05201a',
+              fontSize: 16,
+              fontWeight: 900,
+              boxShadow: '0 6px 18px -6px rgba(94,234,212,0.6)',
+            }}
+          >
+            ✦
+          </span>
+          MARIPOSA
+        </a>
+
+        <nav className="lp-nav" style={{ display: 'flex', alignItems: 'center', gap: 'clamp(14px, 2.6vw, 34px)' }}>
+          {NAV.map((n) => (
+            <a
+              key={n.href}
+              href={n.href}
               style={{
-                marginLeft: 10,
-                background: 'transparent',
-                border: '1px solid var(--border)',
-                color: 'var(--muted)',
-                borderRadius: 7,
-                padding: '3px 9px',
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                fontSize: 11,
+                color: 'rgba(255,255,255,0.78)',
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: 500,
+                transition: 'color .2s ease',
               }}
+              onMouseEnter={(e) => (e.currentTarget.style.color = '#fff')}
+              onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(255,255,255,0.78)')}
             >
-              새로고침
-            </button>
-          </div>
-        </div>
+              {n.label}
+            </a>
+          ))}
+          <a
+            href="#contact"
+            style={{
+              marginLeft: 6,
+              padding: '9px 18px',
+              borderRadius: 999,
+              fontSize: 14,
+              fontWeight: 600,
+              textDecoration: 'none',
+              color: '#05201a',
+              background: 'rgba(255,255,255,0.92)',
+              border: '1px solid rgba(255,255,255,0.5)',
+              transition: 'transform .2s ease, background .2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.background = '#fff';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'none';
+              e.currentTarget.style.background = 'rgba(255,255,255,0.92)';
+            }}
+          >
+            문의하기
+          </a>
+        </nav>
       </header>
 
-      <Section title="주요 지수" items={INDICES} quotes={quotes} clickable onPick={setPicked} />
-      <Section title="국내주식" items={KOREAN} quotes={quotes} clickable onPick={setPicked} />
-      <Section title="해외주식" items={STOCKS} quotes={quotes} clickable onPick={setPicked} />
-      <Section title="환율" items={FX} quotes={quotes} clickable onPick={setPicked} />
+      {/* ── HERO: 풀스크린 HLS 영상 (스크롤하면 지나감) ───────── */}
+      <section id="top" style={{ position: 'relative', height: '100vh', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', inset: 0, zIndex: 0, background: '#05070b' }}>
+          <video
+            ref={videoRef}
+            muted
+            loop
+            autoPlay
+            playsInline
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: ready ? 1 : 0,
+              transform: ready ? 'scale(1)' : 'scale(1.06)',
+              transition: 'opacity 1.4s ease, transform 6s ease-out',
+              filter: 'saturate(1.05) contrast(1.02)',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(105deg, rgba(5,7,11,0.78) 0%, rgba(5,7,11,0.32) 38%, rgba(5,7,11,0.06) 62%, rgba(5,7,11,0.30) 100%)',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(0deg, rgba(10,12,17,1) 0%, rgba(5,7,11,0.20) 30%, rgba(5,7,11,0) 56%)',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              boxShadow: 'inset 0 0 320px 60px rgba(0,0,0,0.55)',
+              pointerEvents: 'none',
+            }}
+          />
+        </div>
 
-      <footer style={{ marginTop: 34, fontSize: 11, color: 'var(--muted)', lineHeight: 1.6 }}>
-        데이터 출처: Yahoo Finance 공개 엔드포인트(v8 chart). 시세는 거래소/제공처 사정에 따라
-        지연될 수 있으며, 못 가져온 값은 “데이터 없음”으로 표시됩니다. 카드 안 추이선은 당일 흐름입니다.
+        {/* 히어로 카피 (좌하단) */}
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 10,
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-end',
+            alignItems: 'flex-start',
+            padding: 'clamp(28px, 5vw, 64px)',
+            paddingBottom: 'clamp(48px, 8vh, 92px)',
+          }}
+        >
+          <div style={{ maxWidth: 760 }}>
+            <span
+              className="lp-rise"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 13px',
+                borderRadius: 999,
+                fontSize: 12.5,
+                fontWeight: 600,
+                letterSpacing: '0.04em',
+                color: 'rgba(255,255,255,0.92)',
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                animationDelay: '.05s',
+              }}
+            >
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)', boxShadow: '0 0 10px var(--accent)' }} />
+              모션 디자인 스튜디오
+            </span>
+
+            <h1
+              className="lp-rise"
+              style={{
+                margin: '20px 0 0',
+                color: '#fff',
+                fontSize: 'clamp(40px, 7vw, 88px)',
+                lineHeight: 1.02,
+                fontWeight: 800,
+                letterSpacing: '-0.03em',
+                textShadow: '0 18px 60px rgba(0,0,0,0.5)',
+                animationDelay: '.14s',
+              }}
+            >
+              움직임으로
+              <br />
+              이야기를 만듭니다
+            </h1>
+
+            <p
+              className="lp-rise"
+              style={{
+                margin: '22px 0 0',
+                maxWidth: 520,
+                fontSize: 'clamp(15px, 1.6vw, 18px)',
+                lineHeight: 1.6,
+                color: 'rgba(255,255,255,0.74)',
+                animationDelay: '.22s',
+              }}
+            >
+              브랜드를 위한 시네마틱 영상과 모션 그래픽. 한 프레임 한 프레임, 감각적인 리듬으로 메시지를 전합니다.
+            </p>
+
+            <div className="lp-rise" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 30, animationDelay: '.3s' }}>
+              <a
+                href="#work"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  padding: '14px 26px',
+                  borderRadius: 999,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  color: '#05201a',
+                  background: 'linear-gradient(135deg, var(--accent), #7ef0dc)',
+                  boxShadow: '0 14px 34px -12px rgba(94,234,212,0.7)',
+                  transition: 'transform .2s ease, box-shadow .2s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = 'translateY(-2px)';
+                  e.currentTarget.style.boxShadow = '0 20px 44px -12px rgba(94,234,212,0.85)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = 'none';
+                  e.currentTarget.style.boxShadow = '0 14px 34px -12px rgba(94,234,212,0.7)';
+                }}
+              >
+                작품 보기 <span style={{ fontSize: 17 }}>→</span>
+              </a>
+              <a
+                href="#contact"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '14px 24px',
+                  borderRadius: 999,
+                  fontSize: 15,
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: 'rgba(255,255,255,0.08)',
+                  border: '1px solid rgba(255,255,255,0.22)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  transition: 'background .2s ease',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.16)')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+              >
+                프로젝트 문의
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {!ready && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 5,
+              display: 'grid',
+              placeItems: 'center',
+              color: 'rgba(255,255,255,0.5)',
+              fontSize: 13,
+              letterSpacing: '0.1em',
+            }}
+          >
+            LOADING…
+          </div>
+        )}
+      </section>
+
+      {/* ── 스탯 띠 ──────────────────────────────────────────── */}
+      <section style={{ borderBottom: '1px solid var(--border-soft)' }}>
+        <div
+          style={{
+            ...wrap,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+            gap: 24,
+            padding: '38px clamp(20px, 5vw, 56px)',
+          }}
+        >
+          {STATS.map((s, i) => (
+            <Reveal key={s.l} delay={i * 0.06} style={{ textAlign: 'center' }}>
+              <div className="tnum" style={{ fontSize: 34, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
+                {s.n}
+              </div>
+              <div style={{ marginTop: 6, fontSize: 13, color: 'var(--muted)' }}>{s.l}</div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ── 서비스 ───────────────────────────────────────────── */}
+      <section id="services" style={{ ...wrap, padding: 'clamp(72px, 11vh, 130px) clamp(20px, 5vw, 56px)' }}>
+        <Reveal>
+          <SectionLabel>What we do</SectionLabel>
+          <h2 style={{ margin: '18px 0 0', fontSize: 'clamp(28px, 4.4vw, 46px)', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text)', maxWidth: 620, lineHeight: 1.12 }}>
+            아이디어를 움직이는 이미지로 바꾸는 세 가지 방법
+          </h2>
+        </Reveal>
+
+        <div
+          style={{
+            marginTop: 46,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gap: 18,
+          }}
+        >
+          {SERVICES.map((s, i) => (
+            <Reveal key={s.title} delay={i * 0.08}>
+              <article
+                className="lp-card"
+                style={{
+                  height: '100%',
+                  padding: '28px 26px 30px',
+                  borderRadius: 18,
+                  background: 'linear-gradient(180deg, var(--panel), var(--panel-2))',
+                  border: '1px solid var(--border)',
+                  transition: 'transform .2s ease, border-color .2s ease, box-shadow .2s ease',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'grid',
+                    placeItems: 'center',
+                    width: 50,
+                    height: 50,
+                    borderRadius: 14,
+                    fontSize: 22,
+                    color: 'var(--accent)',
+                    background: 'rgba(94,234,212,0.10)',
+                    border: '1px solid rgba(94,234,212,0.22)',
+                  }}
+                >
+                  {s.mark}
+                </span>
+                <h3 style={{ margin: '20px 0 0', fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{s.title}</h3>
+                <p style={{ margin: '10px 0 0', fontSize: 14, lineHeight: 1.65, color: 'var(--muted)' }}>{s.desc}</p>
+                <span style={{ display: 'inline-block', marginTop: 18, fontSize: 13, fontWeight: 600, color: 'var(--accent)' }}>
+                  자세히 보기 →
+                </span>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ── 선택된 작업 ──────────────────────────────────────── */}
+      <section id="work" style={{ ...wrap, padding: '0 clamp(20px, 5vw, 56px) clamp(72px, 11vh, 130px)' }}>
+        <Reveal>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-end', justifyContent: 'space-between' }}>
+            <div>
+              <SectionLabel>Selected work</SectionLabel>
+              <h2 style={{ margin: '18px 0 0', fontSize: 'clamp(28px, 4.4vw, 46px)', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text)' }}>
+                최근 작업
+              </h2>
+            </div>
+            <a href="#contact" style={{ fontSize: 14, fontWeight: 600, color: 'var(--muted)', textDecoration: 'none' }}>
+              전체 포트폴리오 →
+            </a>
+          </div>
+        </Reveal>
+
+        <div
+          style={{
+            marginTop: 36,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+            gap: 18,
+          }}
+        >
+          {WORK.map((w, i) => (
+            <Reveal key={w.title} delay={(i % 3) * 0.08}>
+              <a
+                href="#"
+                className="lp-work"
+                style={{
+                  display: 'block',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  border: '1px solid var(--border)',
+                  textDecoration: 'none',
+                  background: 'var(--panel)',
+                }}
+              >
+                <div style={{ position: 'relative', aspectRatio: '4 / 3', background: w.grad, overflow: 'hidden' }}>
+                  <span
+                    className="lp-work-sheen"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      background: 'linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.22) 50%, transparent 70%)',
+                      transform: 'translateX(-100%)',
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: 14,
+                      top: 14,
+                      padding: '5px 11px',
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      color: '#fff',
+                      background: 'rgba(0,0,0,0.4)',
+                      backdropFilter: 'blur(6px)',
+                      WebkitBackdropFilter: 'blur(6px)',
+                    }}
+                  >
+                    {w.tag}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px' }}>
+                  <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{w.title}</span>
+                  <span style={{ fontSize: 16, color: 'var(--muted)' }}>↗</span>
+                </div>
+              </a>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ── CTA 밴드 ─────────────────────────────────────────── */}
+      <section id="contact" style={{ ...wrap, padding: '0 clamp(20px, 5vw, 56px) clamp(72px, 11vh, 120px)' }}>
+        <Reveal>
+          <div
+            style={{
+              position: 'relative',
+              overflow: 'hidden',
+              borderRadius: 26,
+              padding: 'clamp(40px, 7vw, 76px)',
+              textAlign: 'center',
+              background: 'linear-gradient(135deg, rgba(94,234,212,0.14), rgba(74,144,255,0.10))',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'radial-gradient(600px 300px at 50% -40%, rgba(94,234,212,0.18), transparent 70%)',
+                pointerEvents: 'none',
+              }}
+            />
+            <h2 style={{ position: 'relative', margin: 0, fontSize: 'clamp(30px, 5vw, 56px)', fontWeight: 800, letterSpacing: '-0.025em', color: 'var(--text)', lineHeight: 1.08 }}>
+              다음 프로젝트,
+              <br />
+              함께 움직여볼까요?
+            </h2>
+            <p style={{ position: 'relative', margin: '18px auto 0', maxWidth: 480, fontSize: 16, lineHeight: 1.6, color: 'var(--muted)' }}>
+              아이디어 단계여도 좋습니다. 가볍게 이야기 나누고 방향을 잡아드릴게요.
+            </p>
+            <a
+              href="mailto:hello@mariposa.studio"
+              style={{
+                position: 'relative',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 9,
+                marginTop: 28,
+                padding: '15px 30px',
+                borderRadius: 999,
+                fontSize: 15,
+                fontWeight: 700,
+                textDecoration: 'none',
+                color: '#05201a',
+                background: 'linear-gradient(135deg, var(--accent), #7ef0dc)',
+                boxShadow: '0 14px 34px -12px rgba(94,234,212,0.7)',
+                transition: 'transform .2s ease',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.transform = 'translateY(-2px)')}
+              onMouseLeave={(e) => (e.currentTarget.style.transform = 'none')}
+            >
+              hello@mariposa.studio <span style={{ fontSize: 17 }}>→</span>
+            </a>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ── 푸터 ─────────────────────────────────────────────── */}
+      <footer style={{ borderTop: '1px solid var(--border-soft)' }}>
+        <div
+          style={{
+            ...wrap,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 18,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '28px clamp(20px, 5vw, 56px)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: 'var(--text)' }}>
+            <span
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                width: 26,
+                height: 26,
+                borderRadius: 8,
+                background: 'linear-gradient(135deg, var(--accent), #4a90ff)',
+                color: '#05201a',
+                fontSize: 14,
+                fontWeight: 900,
+              }}
+            >
+              ✦
+            </span>
+            MARIPOSA
+          </div>
+          <div style={{ display: 'flex', gap: 22, fontSize: 13, color: 'var(--muted)' }}>
+            <a href="#" style={{ textDecoration: 'none', color: 'inherit' }}>Instagram</a>
+            <a href="#" style={{ textDecoration: 'none', color: 'inherit' }}>Vimeo</a>
+            <a href="#" style={{ textDecoration: 'none', color: 'inherit' }}>Behance</a>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>© 2026 Mariposa Studio. All rights reserved.</div>
+        </div>
       </footer>
 
-      {picked && <ChartModal item={picked} onClose={() => setPicked(null)} />}
-    </main>
+      <style>{`
+        html { scroll-behavior: smooth; }
+        @keyframes lpRise {
+          from { opacity: 0; transform: translateY(26px); filter: blur(6px); }
+          to   { opacity: 1; transform: none; filter: blur(0); }
+        }
+        .lp-rise { opacity: 0; animation: lpRise .9s cubic-bezier(.22,1,.36,1) both; }
+        .lp-card:hover {
+          transform: translateY(-4px);
+          border-color: rgba(94,234,212,0.4);
+          box-shadow: 0 20px 44px -24px rgba(0,0,0,0.8);
+        }
+        .lp-work { transition: transform .25s ease, border-color .25s ease; }
+        .lp-work:hover { transform: translateY(-4px); border-color: rgba(94,234,212,0.4); }
+        .lp-work:hover .lp-work-sheen { transform: translateX(100%); transition: transform .9s ease; }
+        @media (max-width: 640px) {
+          .lp-nav a:not(:last-child) { display: none; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .lp-rise { animation: none !important; opacity: 1 !important; }
+          html { scroll-behavior: auto; }
+        }
+      `}</style>
+    </div>
   );
 }

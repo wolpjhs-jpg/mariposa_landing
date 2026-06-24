@@ -1,8 +1,8 @@
 import './globals.css';
 
 export const metadata = {
-  title: '미국 & 한국 주식 터미널',
-  description: '키 없는 공개 API 기반 미국·한국 주식 실시간 대시보드',
+  title: 'MARIPOSA — 모션 디자인 스튜디오',
+  description: '브랜드를 위한 시네마틱 영상과 모션 그래픽. 움직임으로 이야기를 만듭니다.',
 };
 
 export default function RootLayout({ children }) {
